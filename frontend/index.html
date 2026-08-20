@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bright Smile Dental Assistant</title>
+    <link rel="stylesheet" href="/static/style.css" />
+    <script type="module" src="https://unpkg.com/@splinetool/viewer/build/spline-viewer.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <div class="brand">
+          <h1>Bright Smile Dental Assistant</h1>
+        </div>
+        <div id="status" class="status disconnected">Disconnected</div>
+      </header>
+
+      <main>
+        <div class="auth-section" id="auth-section">
+          <div class="description-box">
+            <h3>VoxAgent Assistant</h3>
+            <p>Connect to check availability, book appointments, and ask questions using natural voice conversation.</p>
+          </div>
+          <button id="connectBtn" class="btn">Start Conversation</button>
+        </div>
+
+        <div class="session-end-section hidden" id="session-end-section">
+          <h2>Session Ended</h2>
+          <button id="restartBtn" class="btn">Start New Session</button>
+        </div>
+
+        <div class="app-section hidden" id="app-section">
+          <div class="assistant-showcase">
+            <div class="spline-container">
+              <spline-viewer url="https://prod.spline.design/9ec5NmkXROBNF1fk/scene.splinecode"></spline-viewer>
+            </div>
+            <div class="waveform-container">
+              <canvas id="waveform-canvas"></canvas>
+            </div>
+          </div>
+
+          <div class="chat-log" id="chat-log"></div>
+
+          <div class="controls-panel">
+            <div class="input-area">
+              <input type="text" id="textInput" placeholder="Type a message..." />
+              <button id="sendBtn" class="btn">Send</button>
+            </div>
+            <button id="disconnectBtn" class="btn danger">Disconnect</button>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script src="/static/media-handler.js"></script>
+    <script src="/static/gemini-client.js"></script>
+    <script src="/static/main.js"></script>
+  </body>
+</html>
