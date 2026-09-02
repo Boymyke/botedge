@@ -1,146 +1,165 @@
 import asyncio
-import datetime
-import os
 import sys
 from pathlib import Path
 
-# Add project root to python path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from db.engine import async_session, init_db
-from db.models import Agent, PhoneNumber, CallLog, Transcript, Tool, UserSettings, Appointment
+from db.models import Conversation, Message, Connector, UserSettings
 
 
 async def seed():
     await init_db()
 
     async with async_session() as session:
-        existing = (await session.execute(
-            Agent.__table__.select().limit(1)
+        existing_connectors = (await session.execute(
+            Connector.__table__.select().limit(1)
         )).first()
-        if existing:
-            print("Database already seeded. Skipping.")
-            return
 
-        agent = Agent(
-            name="Sarah Connor",
-            system_prompt=(
-                "You are Sarah, an AI receptionist for Bright Smile Dental Clinic. "
-                "You handle appointment bookings, answer questions about services and pricing, "
-                "and help patients with general inquiries. Be warm, professional, and concise. "
-                "If a patient has a dental emergency, offer to transfer them to Dr. Williams immediately. "
-                "If you cannot answer a question, search the knowledge base first. "
-                "If you still cannot help, offer to transfer to a human staff member."
-            ),
-            voice_name="Charon",
-            greeting="Hi there! Thanks for calling Bright Smile Dental. This is Sarah, how can I help you today?",
-            language="en-US",
-            tools_enabled=True,
-            is_active=True,
-        )
-        session.add(agent)
-        await session.flush()
+        if not existing_connectors:
+            connectors = [
+                Connector(
+                    id="memory",
+                    name="Memory MCP",
+                    category="System",
+                    description="Persistent context across sessions.",
+                    icon="Brain",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="websearch",
+                    name="Web Search",
+                    category="Web",
+                    description="Live info lookup.",
+                    icon="Globe",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="gmail",
+                    name="Gmail MCP",
+                    category="Communication",
+                    description="Inbox read/draft.",
+                    icon="Mail",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="filesystem",
+                    name="Filesystem MCP",
+                    category="System",
+                    description="Local file read/write.",
+                    icon="HardDrive",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="maps",
+                    name="Google Maps MCP",
+                    category="Web",
+                    description="Directions, nearby places.",
+                    icon="Map",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="slack",
+                    name="Slack MCP",
+                    category="Communication",
+                    description="Channel messages, threads, posting.",
+                    icon="Slack",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="whatsapp",
+                    name="WhatsApp MCP",
+                    category="Communication",
+                    description="Send/read messages (community server, less stable).",
+                    icon="MessageCircle",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="pdf",
+                    name="PDF MCP",
+                    category="Utility",
+                    description="Read/extract/generate PDFs.",
+                    icon="FileText",
+                    status="not_connected"
+                ),
+                Connector(
+                    id="computeruse",
+                    name="Computer Use MCP",
+                    category="System",
+                    description="Lets the assistant control your screen (mouse, keyboard, clicks, opening apps) to perform actions on your machine by voice.",
+                    icon="Monitor",
+                    status="not_connected"
+                )
+            ]
+            session.add_all(connectors)
 
-        phone1 = PhoneNumber(
-            number="+15553456789",
-            friendly_name="Main Inbound Line",
-            agent_id=agent.id,
-            call_type="inbound",
-            webhook_url="https://voxagent.ai/api/webhooks/twilio/inbound",
-            is_active=True,
-        )
-        phone2 = PhoneNumber(
-            number="+15559876543",
-            friendly_name="Campaign Outbound Line",
-            agent_id=agent.id,
-            call_type="outbound",
-            webhook_url="https://voxagent.ai/api/webhooks/twilio/inbound",
-            is_active=True,
-        )
-        session.add_all([phone1, phone2])
+        existing_user = (await session.execute(
+            UserSettings.__table__.select().limit(1)
+        )).first()
 
-        now = datetime.datetime.utcnow()
-        calls = [
-            CallLog(
-                call_sid="CA_seed_001",
-                phone_number="+15553456789",
-                caller_number="+15551112222",
-                agent_id=agent.id,
-                direction="inbound",
-                status="completed",
-                duration=145,
-                channel="twilio",
-                created_at=now - datetime.timedelta(hours=2),
-            ),
-            CallLog(
-                call_sid="CA_seed_002",
-                phone_number="+15553456789",
-                caller_number="+15553334444",
-                agent_id=agent.id,
-                direction="inbound",
-                status="completed",
-                duration=82,
-                channel="twilio",
-                created_at=now - datetime.timedelta(hours=5),
-            ),
-            CallLog(
-                call_sid="CA_seed_003",
-                phone_number="+15553456789",
-                caller_number="+15555556666",
-                agent_id=agent.id,
-                direction="inbound",
-                status="missed",
-                duration=0,
-                channel="twilio",
-                created_at=now - datetime.timedelta(hours=8),
-            ),
-        ]
-        session.add_all(calls)
-        await session.flush()
+        if not existing_user:
+            user = UserSettings(
+                name="Admin User",
+                email="admin@botedge.ai",
+                company="BOTEDGE Inc.",
+                timezone="UTC"
+            )
+            session.add(user)
 
-        transcripts = [
-            Transcript(call_id=calls[0].id, speaker="agent", text="Hi there! Thanks for calling Bright Smile Dental. This is Sarah, how can I help you today?", timestamp=0.0),
-            Transcript(call_id=calls[0].id, speaker="user", text="Hi, I'd like to book a teeth cleaning appointment for next Tuesday.", timestamp=3.2),
-            Transcript(call_id=calls[0].id, speaker="agent", text="I'd be happy to help with that! Let me check our availability for next Tuesday. What time works best for you — morning or afternoon?", timestamp=5.8),
-            Transcript(call_id=calls[0].id, speaker="user", text="Morning please, around 10 AM if possible.", timestamp=10.1),
-            Transcript(call_id=calls[0].id, speaker="agent", text="Let me check… Great news, we have a 10:15 AM slot available with Dr. Williams. Shall I book that for you?", timestamp=12.5),
-            Transcript(call_id=calls[1].id, speaker="agent", text="Hi there! Thanks for calling Bright Smile Dental. This is Sarah, how can I help you today?", timestamp=0.0),
-            Transcript(call_id=calls[1].id, speaker="user", text="How much does a root canal cost?", timestamp=2.4),
-            Transcript(call_id=calls[1].id, speaker="agent", text="Root canal treatment at our clinic typically ranges from $700 to $1,200 depending on the tooth and complexity. We also offer payment plans. Would you like me to schedule a consultation?", timestamp=4.6),
-        ]
-        session.add_all(transcripts)
+        existing_convs = (await session.execute(
+            Conversation.__table__.select().limit(1)
+        )).first()
 
-        tools = [
-            Tool(name="check_availability", description="Check appointment slot availability for a given date and time", tool_type="function", is_enabled=True),
-            Tool(name="book_appointment", description="Book an appointment for a patient", tool_type="function", is_enabled=True),
-            Tool(name="lookup_customer", description="Look up customer records by phone number", tool_type="function", is_enabled=True),
-            Tool(name="search_knowledge_base", description="Search uploaded documents for relevant information", tool_type="function", is_enabled=True),
-            Tool(name="request_human_transfer", description="Transfer the caller to a human staff member", tool_type="function", is_enabled=True),
-            Tool(name="send_confirmation_sms", description="Send an SMS confirmation to the caller", tool_type="function", is_enabled=True),
-        ]
-        session.add_all(tools)
+        if not existing_convs:
+            convs = [
+                Conversation(
+                    id="c1",
+                    title="Landing page structure",
+                    preview="Plan the hierarchy for a conversion page"
+                ),
+                Conversation(
+                    id="c2",
+                    title="Product launch ideas",
+                    preview="Generate launch angles for a SaaS product"
+                ),
+                Conversation(
+                    id="c3",
+                    title="Rewrite project summary",
+                    preview="Make this product summary more concise"
+                )
+            ]
+            session.add_all(convs)
+            await session.flush()
 
-        user_settings = UserSettings(
-            name="Admin",
-            email="admin@brightsmile.com",
-            company="Bright Smile Dental Clinic",
-            timezone="America/New_York",
-        )
-        session.add(user_settings)
-
-        # Seed sample appointments
-        import datetime as dt
-        tomorrow = (dt.date.today() + dt.timedelta(days=1)).strftime("%Y-%m-%d")
-        day_after = (dt.date.today() + dt.timedelta(days=2)).strftime("%Y-%m-%d")
-
-        appointments = [
-            Appointment(name="John Doe", phone="+15551112222", date=tomorrow, time="10:00", notes="Routine Cleaning"),
-            Appointment(name="Jane Smith", phone="+15553334444", date=day_after, time="14:30", notes="Root Canal consultation"),
-        ]
-        session.add_all(appointments)
+            messages = [
+                Message(
+                    id="m1",
+                    conversation_id="c1",
+                    role="user",
+                    content="Help me structure a conversion-focused landing page for a new AI product.",
+                    attachments_json="[]",
+                    pasted_texts_json="[]"
+                ),
+                Message(
+                    id="m2",
+                    conversation_id="c1",
+                    role="assistant",
+                    content="Start with a sharp value proposition, then build trust with proof, explain the workflow, show the strongest use cases, remove objections, and finish with one clear call to action.",
+                    attachments_json="[]",
+                    pasted_texts_json="[]"
+                ),
+                Message(
+                    id="m3",
+                    conversation_id="c2",
+                    role="user",
+                    content="Give me three launch angles for an AI SaaS product.",
+                    attachments_json="[]",
+                    pasted_texts_json="[]"
+                )
+            ]
+            session.add_all(messages)
 
         await session.commit()
-        print("Database seeded successfully with sample dental clinic data.")
 
 
 if __name__ == "__main__":

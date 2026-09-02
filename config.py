@@ -17,6 +17,9 @@ class Settings(BaseSettings):
 
     MCP_ENABLED: bool = True
 
+    GMAIL_EMAIL: str = ""
+    GMAIL_PASSWORD: str = ""
+
     BASE_DIR: Path = Path(__file__).resolve().parent
 
     class Config:

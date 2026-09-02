@@ -20,6 +20,11 @@ dependencies = [
     "chromadb>=0.5.0",
     "pydantic-settings>=2.0.0",
     "onnxruntime==1.19.2",
+    "reportlab>=5.0.1",
+    "duckduckgo-search>=8.1.1",
+    "beautifulsoup4>=4.15.0",
+    "pyautogui>=0.9.54",
+    "httpx>=0.28.1",
 ]
 
 [project.optional-dependencies]

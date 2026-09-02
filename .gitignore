@@ -36,3 +36,8 @@ Thumbs.db
 
 # ChromaDB local storage
 chroma_data/
+
+*.db
+node_modules/
+frontend/
+workspace/
