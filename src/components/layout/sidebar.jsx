@@ -7,6 +7,7 @@ import {
   PanelLeftClose,
   Search,
   Trash2,
+  Plug,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useChat } from "@/context/chat-context";
@@ -78,14 +79,23 @@ export function Sidebar({ open, onClose }) {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={createChat}
-          className="mb-3 flex h-11 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 transition hover:border-[#1576FF]/20 hover:bg-slate-100 dark:border-white/[0.08] dark:bg-white/[0.045] dark:text-slate-100 dark:hover:bg-white/[0.07]"
-        >
-          <MessageCirclePlus size={17} />
-          New chat
-        </button>
+        <div className="mb-3 flex gap-2">
+          <button
+            type="button"
+            onClick={createChat}
+            className="flex h-11 flex-1 items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-800 transition hover:border-[#1576FF]/20 hover:bg-slate-100 dark:border-white/[0.08] dark:bg-white/[0.045] dark:text-slate-100 dark:hover:bg-white/[0.07]"
+          >
+            <MessageCirclePlus size={17} />
+            New chat
+          </button>
+          <Link
+            href="/connectors"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-800 transition hover:border-[#1576FF]/20 hover:bg-slate-100 dark:border-white/[0.08] dark:bg-white/[0.045] dark:text-slate-100 dark:hover:bg-white/[0.07]"
+            title="Connectors"
+          >
+            <Plug size={17} />
+          </Link>
+        </div>
 
         <div className="relative mb-5">
           <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />

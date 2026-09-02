@@ -6,6 +6,7 @@ import { PromptComposer } from "@/components/chat/prompt-composer";
 import { VoiceChatPanel } from "@/components/chat/voice-chat-panel";
 import { WelcomePanel } from "@/components/chat/welcome-panel";
 import { useChat } from "@/context/chat-context";
+import { uploadAttachment } from "@/lib/api";
 
 function draftId(prefix = "draft") {
   if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
@@ -91,9 +92,19 @@ export function ChatWorkspace() {
 
     setAttachments((current) => [...current, ...prepared]);
 
-    // API CONSUMPTION POINT:
-    // When backend uploads are connected, upload item.sourceFile through
-    // uploadAttachment() in src/lib/api.js and keep the returned attachment id/URL.
+    for (const item of prepared) {
+      uploadAttachment(item.sourceFile)
+        .then((result) => {
+          setAttachments((current) =>
+            current.map((a) =>
+              a.id === item.id
+                ? { ...a, id: result.id, name: result.name, size: result.size, type: result.type, previewUrl: result.previewUrl || a.previewUrl }
+                : a,
+            ),
+          );
+        })
+        .catch(() => {});
+    }
   };
 
   const removeFile = (index) => {
@@ -149,10 +160,11 @@ export function ChatWorkspace() {
         <>
           <div className="botedge-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-5 py-6 sm:px-8">
             <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 pb-8">
-              {activeMessages.map((message) => (
+              {activeMessages.map((message, index) => (
                 <ChatMessage
                   key={message.id}
                   message={message}
+                  previousMessage={index > 0 ? activeMessages[index - 1] : null}
                   onRetry={retryAssistantMessage}
                   onEditUserMessage={editUserMessage}
                   onEditUserPaste={editUserPastedText}

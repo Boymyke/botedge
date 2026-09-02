@@ -1,20 +1,108 @@
 "use client";
 
 import { AudioLines, Mic, MicOff, PhoneOff, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SoundReactiveWaveform } from "@/components/chat/sound-reactive-waveform";
+import { getVoiceWebSocketUrl } from "@/lib/api";
 
 export function VoiceChatPanel({ open, onClose }) {
   const [muted, setMuted] = useState(false);
   const [silenceWarning, setSilenceWarning] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const wsRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const streamRef = useRef(null);
+  const processorRef = useRef(null);
+
+  const cleanup = useCallback(() => {
+    if (processorRef.current) {
+      processorRef.current.disconnect();
+      processorRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    setConnected(false);
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      cleanup();
+      setSilenceWarning(false);
+      return;
+    }
+
+    const wsUrl = getVoiceWebSocketUrl();
+    const ws = new WebSocket(wsUrl);
+    ws.binaryType = "arraybuffer";
+    wsRef.current = ws;
+
+    ws.onopen = async () => {
+      setConnected(true);
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        streamRef.current = stream;
+
+        const ctx = new AudioContext({ sampleRate: 16000 });
+        audioContextRef.current = ctx;
+
+        const source = ctx.createMediaStreamSource(stream);
+        const processor = ctx.createScriptProcessor(4096, 1, 1);
+        processorRef.current = processor;
+
+        processor.onaudioprocess = (e) => {
+          if (muted || !ws || ws.readyState !== WebSocket.OPEN) return;
+          const float32 = e.inputBuffer.getChannelData(0);
+          const int16 = new Int16Array(float32.length);
+          for (let i = 0; i < float32.length; i++) {
+            const s = Math.max(-1, Math.min(1, float32[i]));
+            int16[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+          }
+          ws.send(int16.buffer);
+        };
+
+        source.connect(processor);
+        processor.connect(ctx.destination);
+      } catch {}
+    };
+
+    ws.onmessage = (event) => {
+      if (event.data instanceof ArrayBuffer) {
+        const ctx = audioContextRef.current;
+        if (!ctx) return;
+        const int16 = new Int16Array(event.data);
+        const float32 = new Float32Array(int16.length);
+        for (let i = 0; i < int16.length; i++) {
+          float32[i] = int16[i] / 0x8000;
+        }
+        const buffer = ctx.createBuffer(1, float32.length, 16000);
+        buffer.copyToChannel(float32, 0);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.start();
+      }
+    };
+
+    ws.onclose = () => setConnected(false);
+    ws.onerror = () => {};
+
+    return () => cleanup();
+  }, [open, cleanup]);
 
   useEffect(() => {
     if (!open || muted) setSilenceWarning(false);
   }, [open, muted]);
 
-  // API CONSUMPTION POINT:
-  // When this panel opens, startVoiceSession() from src/lib/api.js can create
-  // the real two-way voice session and stream audio through your future backend.
   if (!open) return null;
 
   return (
@@ -30,15 +118,19 @@ export function VoiceChatPanel({ open, onClose }) {
         </div>
 
         <p className="mt-3 text-xs font-semibold uppercase tracking-[0.2em] text-[#1576FF]">Voice chat</p>
-        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">BOTEDGE is listening</h2>
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-950 dark:text-white">
+          {connected ? "BOTEDGE is listening" : "Connecting…"}
+        </h2>
         <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500 dark:text-slate-400">
-          Frontend voice mode is ready. Connect your speech and audio session in <code className="text-slate-700 dark:text-slate-200">src/lib/api.js</code>.
+          {connected
+            ? "Speak naturally. BOTEDGE will respond with voice and can use all connected tools."
+            : "Establishing voice session with backend…"}
         </p>
 
         <div className="relative mt-7 flex h-12 w-full max-w-sm items-center overflow-hidden">
           <div className="absolute inset-x-0 h-px bg-slate-200 dark:bg-white/10" />
           <SoundReactiveWaveform
-            active={!muted}
+            active={!muted && connected}
             bars={48}
             minHeight={3}
             maxHeight={38}
@@ -52,7 +144,7 @@ export function VoiceChatPanel({ open, onClose }) {
 
         {silenceWarning && !muted && (
           <div className="mt-4 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-600 shadow-sm dark:border-white/10 dark:bg-white/[0.06] dark:text-slate-200">
-            I can’t hear any sound. Are you still talking?
+            I can't hear any sound. Are you still talking?
           </div>
         )}
 
@@ -66,7 +158,7 @@ export function VoiceChatPanel({ open, onClose }) {
             {muted ? <MicOff size={19} /> : <Mic size={19} />}
           </button>
           <div className="flex h-12 items-center gap-2 rounded-full border border-[#1576FF]/20 bg-[#1576FF]/[0.08] px-4 text-xs font-medium text-[#1576FF] dark:bg-[#1576FF]/10 dark:text-[#8ab8ff]">
-            <AudioLines size={17} /> {muted ? "Muted" : "Voice active"}
+            <AudioLines size={17} /> {muted ? "Muted" : connected ? "Voice active" : "Connecting…"}
           </div>
           <button
             type="button"

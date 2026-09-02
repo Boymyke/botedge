@@ -1,10 +1,16 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import {
+  sendMessage as apiSendMessage,
+  fetchConversations,
+  deleteConversation as apiDeleteConversation,
+  clearConversationHistory as apiClearHistory,
+  updateMessage as apiUpdateMessage,
+} from "@/lib/api";
 
 const ChatContext = createContext(null);
 const STORAGE_KEY = "botedge-chat-state-v6";
-const LEGACY_STORAGE_KEYS = ["botedge-chat-state-v5", "botedge-chat-state-v4"];
 
 function uid(prefix = "id") {
   if (typeof crypto !== "undefined" && crypto.randomUUID)
@@ -23,10 +29,6 @@ function createAssistantPlaceholder() {
   };
 }
 
-function getPrototypeReply() {
-  return "Hi! I’m BOTEDGE, your AI assistant for ideas, answers, problem-solving, and getting things done. How can I help today?";
-}
-
 function titleFromMessage(content, attachments = [], pastedTexts = []) {
   const source =
     content.trim() ||
@@ -43,8 +45,6 @@ function safeMessagesForStorage(messagesByConversation) {
         ...message,
         attachments: (message.attachments || []).map((attachment) => ({
           ...attachment,
-          // Blob URLs die after refresh and large data URLs can make localStorage
-          // fail. Keep only small data-image previews in this frontend prototype.
           previewUrl:
             typeof attachment.previewUrl === "string" &&
             attachment.previewUrl.startsWith("data:image/") &&
@@ -58,34 +58,23 @@ function safeMessagesForStorage(messagesByConversation) {
 }
 
 function readSavedState() {
-  const keys = [STORAGE_KEY, ...LEGACY_STORAGE_KEYS];
-  for (const key of keys) {
-    try {
-      const raw = window.localStorage.getItem(key);
-      if (!raw) continue;
-      const saved = JSON.parse(raw);
-      return { saved, sourceKey: key };
-    } catch (error) {
-      console.warn(`BOTEDGE could not read chat history from ${key}.`, error);
-    }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { saved: null };
+    return { saved: JSON.parse(raw) };
+  } catch {
+    return { saved: null };
   }
-  return { saved: null, sourceKey: null };
 }
 
 export function ChatProvider({ children }) {
-  // Start empty instead of rendering mock chats first. This prevents the sidebar
-  // from flashing demo/recent chats for a moment and then removing them after
-  // localStorage hydration completes.
   const [conversations, setConversations] = useState([]);
   const [messagesByConversation, setMessagesByConversation] = useState({});
   const [activeConversationId, setActiveConversationId] = useState(null);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    // API CONSUMPTION POINT:
-    // For production, replace browser history restoration with fetchConversations()
-    // and fetchConversation() from src/lib/api.js after authentication is added.
-    const { saved, sourceKey } = readSavedState();
+    const { saved } = readSavedState();
     if (saved) {
       const restoredConversations = Array.isArray(saved.conversations)
         ? saved.conversations
@@ -105,27 +94,16 @@ export function ChatProvider({ children }) {
       ) {
         setActiveConversationId(saved.activeConversationId);
       }
-
-      // Quietly migrate v5/v4 history to the stable v6 structure.
-      if (sourceKey && sourceKey !== STORAGE_KEY) {
-        try {
-          window.localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              conversations: restoredConversations,
-              messagesByConversation: safeMessagesForStorage(restoredMessages),
-              activeConversationId: saved.activeConversationId || null,
-            }),
-          );
-        } catch (error) {
-          console.warn(
-            "BOTEDGE could not migrate previous chat history.",
-            error,
-          );
-        }
-      }
     }
     setHydrated(true);
+
+    fetchConversations()
+      .then((serverConversations) => {
+        if (Array.isArray(serverConversations) && serverConversations.length > 0) {
+          setConversations(serverConversations);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -141,9 +119,7 @@ export function ChatProvider({ children }) {
           activeConversationId,
         }),
       );
-    } catch (error) {
-      console.warn("BOTEDGE chat history could not be saved locally.", error);
-    }
+    } catch {}
   }, [conversations, messagesByConversation, activeConversationId, hydrated]);
 
   const activeMessages = useMemo(
@@ -156,19 +132,6 @@ export function ChatProvider({ children }) {
 
   const newChat = () => setActiveConversationId(null);
   const selectConversation = (id) => setActiveConversationId(id);
-
-  const resolveAssistantMessage = (conversationId, assistantId) => {
-    window.setTimeout(() => {
-      setMessagesByConversation((current) => ({
-        ...current,
-        [conversationId]: (current[conversationId] || []).map((message) =>
-          message.id === assistantId
-            ? { ...message, status: "complete", content: getPrototypeReply() }
-            : message,
-        ),
-      }));
-    }, 1050);
-  };
 
   const sendMessage = ({ content, attachments = [], pastedTexts = [] }) => {
     const clean = content.trim();
@@ -214,15 +177,67 @@ export function ChatProvider({ children }) {
 
     setActiveConversationId(conversationId);
 
-    // API CONSUMPTION POINT:
-    // Replace the thinking placeholder + timeout below with sendMessage() from src/lib/api.js.
-    // Stream tokens into the matching assistant message when your backend supports streaming.
-    resolveAssistantMessage(conversationId, assistantMessage.id);
+    apiSendMessage({
+      content: clean,
+      attachments,
+      pastedTexts,
+      conversationId,
+    })
+      .then((response) => {
+        setMessagesByConversation((current) => ({
+          ...current,
+          [response.conversationId || conversationId]: (
+            current[conversationId] || []
+          ).map((msg) =>
+            msg.id === assistantMessage.id
+              ? {
+                  ...msg,
+                  id: response.message.id,
+                  content: response.message.content,
+                  status: "complete",
+                  createdAt: response.message.createdAt,
+                }
+              : msg,
+          ),
+        }));
+
+        if (response.conversationId && response.conversationId !== conversationId) {
+          setConversations((current) =>
+            current.map((c) =>
+              c.id === conversationId ? { ...c, id: response.conversationId } : c,
+            ),
+          );
+          setActiveConversationId(response.conversationId);
+        }
+      })
+      .catch((err) => {
+        setMessagesByConversation((current) => ({
+          ...current,
+          [conversationId]: (current[conversationId] || []).map((msg) =>
+            msg.id === assistantMessage.id
+              ? {
+                  ...msg,
+                  content: `Error: ${err.message || "Failed to get response."}`,
+                  status: "error",
+                }
+              : msg,
+          ),
+        }));
+      });
   };
 
   const retryAssistantMessage = (assistantMessageId) => {
     if (!activeConversationId) return;
     const conversationId = activeConversationId;
+    const messages = messagesByConversation[conversationId] || [];
+    const assistantIndex = messages.findIndex((m) => m.id === assistantMessageId);
+    if (assistantIndex < 1) return;
+
+    const lastUserMessage = messages
+      .slice(0, assistantIndex)
+      .reverse()
+      .find((m) => m.role === "user");
+    if (!lastUserMessage) return;
 
     setMessagesByConversation((current) => ({
       ...current,
@@ -233,9 +248,42 @@ export function ChatProvider({ children }) {
       ),
     }));
 
-    // API CONSUMPTION POINT:
-    // Call your retry/regenerate chat endpoint here and replace this local prototype response.
-    resolveAssistantMessage(conversationId, assistantMessageId);
+    apiSendMessage({
+      content: lastUserMessage.content,
+      attachments: lastUserMessage.attachments || [],
+      pastedTexts: lastUserMessage.pastedTexts || [],
+      conversationId,
+    })
+      .then((response) => {
+        setMessagesByConversation((current) => ({
+          ...current,
+          [conversationId]: (current[conversationId] || []).map((msg) =>
+            msg.id === assistantMessageId
+              ? {
+                  ...msg,
+                  id: response.message.id,
+                  content: response.message.content,
+                  status: "complete",
+                  createdAt: response.message.createdAt,
+                }
+              : msg,
+          ),
+        }));
+      })
+      .catch((err) => {
+        setMessagesByConversation((current) => ({
+          ...current,
+          [conversationId]: (current[conversationId] || []).map((msg) =>
+            msg.id === assistantMessageId
+              ? {
+                  ...msg,
+                  content: `Error: ${err.message || "Failed to get response."}`,
+                  status: "error",
+                }
+              : msg,
+          ),
+        }));
+      });
   };
 
   const editUserMessage = (messageId, content) => {
@@ -264,8 +312,7 @@ export function ChatProvider({ children }) {
       ),
     );
 
-    // API CONSUMPTION POINT:
-    // Persist edits with your future update-message endpoint here.
+    apiUpdateMessage(messageId, { content: clean }).catch(() => {});
   };
 
   const editUserPastedText = (messageId, pasteId, content) => {
@@ -290,8 +337,16 @@ export function ChatProvider({ children }) {
       }),
     }));
 
-    // API CONSUMPTION POINT:
-    // Persist pasted-text attachment edits through your future message update endpoint here.
+    const currentMessages = messagesByConversation[conversationId] || [];
+    const targetMessage = currentMessages.find((m) => m.id === messageId);
+    if (targetMessage) {
+      const updatedPastes = (targetMessage.pastedTexts || [])
+        .map((paste) =>
+          paste.id === pasteId ? { ...paste, content: clean } : paste,
+        )
+        .filter((paste) => paste.content.trim());
+      apiUpdateMessage(messageId, { pastedTexts: updatedPastes }).catch(() => {});
+    }
   };
 
   const deleteConversation = (conversationId) => {
@@ -307,8 +362,7 @@ export function ChatProvider({ children }) {
       current === conversationId ? null : current,
     );
 
-    // API CONSUMPTION POINT:
-    // Replace this local deletion with deleteConversation(conversationId) in src/lib/api.js.
+    apiDeleteConversation(conversationId).catch(() => {});
   };
 
   const clearChatHistory = () => {
@@ -316,8 +370,7 @@ export function ChatProvider({ children }) {
     setMessagesByConversation({});
     setActiveConversationId(null);
 
-    // API CONSUMPTION POINT:
-    // Replace this local clear action with your backend history-clearing endpoint if supported.
+    apiClearHistory().catch(() => {});
   };
 
   return (
