@@ -2,7 +2,7 @@ import os
 import httpx
 from typing import List, Dict, Any
 
-GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "AIzaSyASVs0dSET6DgWUvMZpl4sfTNv_Ff31m1w")
+GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY")
 
 
 async def geocode_address(address: str) -> Dict[str, Any]:
